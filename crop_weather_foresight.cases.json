@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "call": "generate_microclimate_forecast",
+      "args": [
+        "field_01",
+        "2023-10-27"
+      ],
+      "setup": [],
+      "expect": {
+        "type": "contains",
+        "value": "status"
+      }
+    },
+    {
+      "call": "predict_pest_pressure",
+      "args": [
+        "field_01",
+        0.85
+      ],
+      "setup": [],
+      "expect": {
+        "type": "in_range",
+        "min": 0,
+        "max": 1
+      }
+    },
+    {
+      "call": "issue_treatment_alert",
+      "args": [
+        "field_01",
+        true
+      ],
+      "setup": [],
+      "expect": {
+        "type": "equals",
+        "value": "ok"
+      }
+    },
+    {
+      "call": "update_field_observations",
+      "args": [
+        "field_01",
+        {
+          "pest_count": 10
+        }
+      ],
+      "setup": [],
+      "expect": {
+        "type": "type",
+        "value": "dict"
+      }
+    }
+  ]
+}
