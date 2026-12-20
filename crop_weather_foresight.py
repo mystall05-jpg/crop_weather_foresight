@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Tropical Microclimate, Evapotranspiration, and Pest/Blight Foresight Engine."""
+"""
+Tropical Microclimate, Evapotranspiration, Pest/Blight Foresight,
+and MacDonald's Caribbean Farmer's Almanac Engine.
+"""
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 import heapq
+import json
 import math
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 
 CROP_BASE_TEMP_C: Dict[str, float] = {
@@ -14,6 +18,8 @@ CROP_BASE_TEMP_C: Dict[str, float] = {
     "sweet_pepper": 12.0,
     "tomato": 10.0,
     "plantain": 14.0,
+    "cassava": 15.0,
+    "yam": 15.0,
 }
 
 CROP_KC: Dict[str, float] = {
@@ -22,7 +28,87 @@ CROP_KC: Dict[str, float] = {
     "sweet_pepper": 1.00,
     "tomato": 1.05,
     "plantain": 1.10,
+    "cassava": 0.95,
+    "yam": 1.05,
 }
+
+ABOVE_GROUND_CROPS = {"cocoa", "sweet_pepper", "tomato", "plantain"}
+ROOT_TUBER_CROPS = {"dasheen", "cassava", "yam", "sweet_potato"}
+
+
+class MacDonaldAlmanac:
+    """
+    Caribbean & Trinidad & Tobago Farmer's Almanac lunar phase calculator
+    and traditional planting, pruning, and harvest advisory engine.
+    """
+
+    SYNODIC_MONTH = 29.530588853
+    EPOCH_UNIX = 947182440.0  # Known New Moon: 2000-01-06 18:14 UTC
+
+    @classmethod
+    def get_lunar_state(cls, date_str: str) -> Dict[str, Any]:
+        dt = datetime.strptime(date_str[:10], "%Y-%m-%d").replace(hour=12, tzinfo=timezone.utc)
+        days_since = (dt.timestamp() - cls.EPOCH_UNIX) / 86400.0
+        age = days_since % cls.SYNODIC_MONTH
+        cycle_frac = age / cls.SYNODIC_MONTH
+        illumination = round(0.5 * (1.0 - math.cos(2.0 * math.pi * cycle_frac)) * 100.0, 1)
+
+        if age < 1.85 or age >= 27.68:
+            phase, quarter, is_waxing = "New Moon", "1st Quarter (New -> First)", True
+        elif age < 5.54:
+            phase, quarter, is_waxing = "Waxing Crescent", "1st Quarter (New -> First)", True
+        elif age < 9.23:
+            phase, quarter, is_waxing = "First Quarter", "2nd Quarter (First -> Full)", True
+        elif age < 12.92:
+            phase, quarter, is_waxing = "Waxing Gibbous", "2nd Quarter (First -> Full)", True
+        elif age < 16.61:
+            phase, quarter, is_waxing = "Full Moon", "3rd Quarter (Full -> Last)", False
+        elif age < 20.30:
+            phase, quarter, is_waxing = "Waning Gibbous", "3rd Quarter (Full -> Last)", False
+        elif age < 23.99:
+            phase, quarter, is_waxing = "Last Quarter", "4th Quarter (Last -> New)", False
+        else:
+            phase, quarter, is_waxing = "Waning Crescent", "4th Quarter (Last -> New)", False
+
+        return {
+            "date": date_str[:10],
+            "lunar_age_days": round(age, 2),
+            "phase": phase,
+            "quarter": quarter,
+            "illumination_pct": illumination,
+            "is_waxing": is_waxing,
+        }
+
+    @classmethod
+    def get_almanac_advisory(cls, date_str: str, crop: str = "cocoa") -> Dict[str, Any]:
+        lunar = cls.get_lunar_state(date_str)
+        c = crop.lower().strip()
+        is_waxing = lunar["is_waxing"]
+        age = lunar["lunar_age_days"]
+
+        if c in ROOT_TUBER_CROPS:
+            favorable_planting = (not is_waxing) and (15.0 <= age <= 26.5)
+            window_rule = "Waning Moon (3rd/4th Quarter): Sap draws downward — ideal for dasheen, cassava, yam & root crops."
+        else:
+            favorable_planting = is_waxing and (1.5 <= age <= 13.5)
+            window_rule = "Waxing Moon (1st/2nd Quarter): Sap rises upward — ideal for cocoa, tomato, sweet pepper & plantain."
+
+        if 22.0 <= age <= 28.5:
+            field_activity = "pruning_weeding_and_soil_prep"
+        elif favorable_planting:
+            field_activity = "optimal_planting_and_transplanting"
+        elif 13.5 <= age <= 16.5:
+            field_activity = "harvesting_and_foliar_feeding"
+        else:
+            field_activity = "mulching_and_drainage_maintenance"
+
+        return {
+            **lunar,
+            "crop": c,
+            "favorable_planting": favorable_planting,
+            "recommended_field_activity": field_activity,
+            "almanac_guidance": window_rule,
+        }
 
 
 @dataclass(frozen=True)
@@ -121,13 +207,14 @@ class MicroclimateEngine:
 
 
 class Invention:
-    """Facade exposing microclimate forecasting, pest/blight pressure, and field alerts."""
+    """Facade exposing microclimate forecasting, MacDonald's Almanac advisories, and field alerts."""
 
     def __init__(self) -> None:
         self.engine = MicroclimateEngine()
+        self.almanac = MacDonaldAlmanac()
 
     def generate_microclimate_forecast(self, field_id: str, date_str: str) -> dict:
-        """Synthesize deterministic microclimate evapotranspiration and soil balance for a field date."""
+        """Synthesize deterministic microclimate evapotranspiration, soil balance, and MacDonald's Almanac data."""
         if not isinstance(field_id, str) or not field_id or not isinstance(date_str, str) or not date_str:
             return {"status": "error", "result": "invalid_field_or_date"}
         try:
@@ -144,7 +231,39 @@ class Invention:
 
         win = WeatherWindow(dt.strftime("%Y-%m-%d"), tmin, tmax, humidity, rain)
         forecast = self.engine.step_day(field_id, win)
+        plot = self.engine.get_or_create_plot(field_id)
+        forecast["almanac"] = self.almanac.get_almanac_advisory(win.date_iso, plot.crop)
         return {"status": "ok", "result": forecast}
+
+    def get_almanac_plan(self, field_id: str, date_str: str, crop: Optional[str] = None) -> dict:
+        """Combine MacDonald's Almanac lunar phase guidance with current soil moisture & blight risk."""
+        if not isinstance(field_id, str) or not field_id:
+            return {"status": "error", "result": "invalid_field_id"}
+        plot = self.engine.get_or_create_plot(field_id, crop or "cocoa")
+        if crop:
+            plot.crop = crop
+        adv = self.almanac.get_almanac_advisory(date_str, plot.crop)
+        blight_risk = self.engine.compute_pest_risk(field_id, 0.82)
+
+        if adv["favorable_planting"] and blight_risk < 0.65 and 35.0 <= plot.soil_moisture_mm <= 82.0:
+            verdict = "GO_PLANT"
+        elif blight_risk >= 0.75:
+            verdict = "HOLD_HIGH_BLIGHT_RISK"
+        elif plot.soil_moisture_mm < 30.0:
+            verdict = "IRRIGATE_BEFORE_PLANTING"
+        else:
+            verdict = "FOLLOW_ALMANAC_MAINTENANCE"
+
+        return {
+            "status": "ok",
+            "result": {
+                **adv,
+                "field_id": field_id,
+                "soil_moisture_mm": plot.soil_moisture_mm,
+                "blight_risk": blight_risk,
+                "combined_verdict": verdict,
+            },
+        }
 
     def predict_pest_pressure(self, field_id: str, humidity: float) -> float:
         """Compute calibrated [0, 1] fungal blight and insect pest pressure probability."""
@@ -238,3 +357,17 @@ def benchmark() -> float:
 
 if __name__ == "__main__":
     benchmark()
+    inv = Invention()
+    print("MacDonald's Almanac (Cocoa):", json.dumps(inv.get_almanac_plan("TT-CHAG-01", "2026-12-20", "cocoa"), indent=2))
+    print("MacDonald's Almanac (Dasheen):", json.dumps(inv.get_almanac_plan("TT-CHAG-02", "2026-12-20", "dasheen"), indent=2))
+
+
+# --- v2.1 Integration: Full MacDonald's Almanac & 24-Crop Caribbean Agronomy DB ---
+try:
+    from macdonald_almanac import FullMacDonaldAlmanac
+    from caribbean_agronomy_db import CROP_CATALOG, TREATMENT_PROTOCOLS, get_complete_crop_dossier
+except ImportError:
+    FullMacDonaldAlmanac = None
+    CROP_CATALOG = {}
+    TREATMENT_PROTOCOLS = {}
+    get_complete_crop_dossier = None
