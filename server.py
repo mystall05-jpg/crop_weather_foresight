@@ -329,15 +329,17 @@ HTML_APP = """<!doctype html>
       // Moon card
       document.getElementById('m-emoji').textContent = MOON_EMOJI[alm.phase] || '🌔';
       document.getElementById('m-title').textContent = `${alm.phase} • Moon in ${alm.zodiac_sign}`;
-      document.getElementById('m-sub').textContent = `${alm.fertility_class} • Quarter ${alm.quarter}`;
-      document.getElementById('m-tide').textContent = `🌊 ${calendar[0].tide}`;
+      document.getElementById('m-sub').textContent = `${alm.fertility_class} • ${alm.declination_trend} Moon (${alm.illumination_pct}%)`;
+      document.getElementById('m-tide').textContent = `${alm.is_void_of_course ? '⚠️ VOID OF COURSE • ' : ''}🌊 ${alm.tide_regime || calendar[0].tide}`;
 
       // Stats
       document.getElementById('st-moisture').textContent = `${Math.round(microclimate.soil_moisture_mm)} mm`;
       const blightPct = Math.min(99, Math.round((microclimate.leaf_wetness_hours / 16) * 100));
       document.getElementById('st-blight').textContent = blightPct > 65 ? `High (${blightPct}%)` : (blightPct > 35 ? `Watch (${blightPct}%)` : `Low (${blightPct}%)`);
       document.getElementById('st-harvest').textContent = `${agro.days_to_harvest} days`;
-      document.getElementById('crop-tip').innerHTML = `<b>Farmer Tip:</b> ${agro.notes}<br><br><b>Seasonal Focus:</b> ${alm.seasonal_advisory.focus}`;
+      const prov = alm.zodiac_wisdom?.traditional_proverb ? `“${alm.zodiac_wisdom.traditional_proverb}”` : '';
+      const pwatch = alm.seasonal_advisory?.pest_watch ? `<br><br><b>🐛 Monthly Pest Watch:</b> ${alm.seasonal_advisory.pest_watch}` : '';
+      document.getElementById('crop-tip').innerHTML = `<b>Almanac Proverb:</b> <i>${prov}</i><br><br><b>Farmer Tip:</b> ${agro.notes}${pwatch}`;
 
       // Today actions
       const actDiv = document.getElementById('today-actions');

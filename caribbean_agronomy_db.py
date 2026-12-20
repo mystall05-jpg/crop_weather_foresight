@@ -369,10 +369,12 @@ def get_complete_crop_dossier(crop: str, date_str: str) -> Dict[str, Any]:
         return {"status": "error", "message": f"Unknown crop '{crop}'. Available: {sorted(CROP_CATALOG.keys())}"}
 
     almanac = FullMacDonaldAlmanac.get_full_daily_almanac(date_str)
-    lunar_ok = (almanac["is_waxing"] and info["lunar_phase"] == "waxing") or (
-        not almanac["is_waxing"] and info["lunar_phase"] == "waning"
+    astro = almanac.get("astronomical_state", almanac)
+    lunar_ok = (astro["is_waxing"] and info["lunar_phase"] == "waxing") or (
+        not astro["is_waxing"] and info["lunar_phase"] == "waning"
     )
-    sign_ok = almanac["zodiac_sign"] in info["preferred_signs"]
+    sign_ok = astro["zodiac_sign"] in info["preferred_signs"]
+    voc = bool(astro.get("is_void_of_course", False))
 
     treatments = {
         disease: TREATMENT_PROTOCOLS[disease]
@@ -386,13 +388,21 @@ def get_complete_crop_dossier(crop: str, date_str: str) -> Dict[str, Any]:
         "date": date_str[:10],
         "agronomics": info,
         "almanac_alignment": {
-            "phase": almanac["phase"],
-            "quarter": almanac["quarter"],
-            "zodiac_sign": almanac["zodiac_sign"],
-            "fertility_class": almanac["fertility_class"],
+            "phase": astro["phase"],
+            "quarter": astro["quarter"],
+            "illumination_pct": astro["illumination_pct"],
+            "lunar_age_days": astro["lunar_age_days"],
+            "zodiac_sign": astro["zodiac_sign"],
+            "fertility_class": astro["fertility_class"],
+            "declination_trend": astro.get("declination_trend", "Ascending"),
+            "lunar_distance": astro.get("lunar_distance", "Mean Distance"),
+            "tide_regime": astro.get("tide_regime", ""),
+            "is_void_of_course": voc,
+            "zodiac_wisdom": almanac.get("zodiac_wisdom", {}),
+            "caribbean_farming_tip": almanac.get("caribbean_farming_tip", ""),
             "lunar_phase_match": lunar_ok,
             "zodiac_sign_match": sign_ok,
-            "verdict": "IDEAL_PLANTING_WINDOW" if (lunar_ok and sign_ok) else ("FAVORABLE_PHASE" if lunar_ok else "WAIT_FOR_PREFERRED_PHASE"),
+            "verdict": "VOID_OF_COURSE_HOLD" if voc else ("IDEAL_PLANTING_WINDOW" if (lunar_ok and sign_ok) else ("FAVORABLE_PHASE" if lunar_ok else "WAIT_FOR_PREFERRED_PHASE")),
             "seasonal_advisory": almanac["seasonal_advisory"],
             "best_days_today": almanac["recommended_today"],
         },
