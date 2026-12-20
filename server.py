@@ -100,6 +100,7 @@ class ForesightHandler(BaseHTTPRequestHandler):
             crop = qs.get("crop", ["cocoa"])[0]
             d = qs.get("date", [datetime.now().strftime("%Y-%m-%d")])[0]
             dossier = get_complete_crop_dossier(crop, d)
+            ENGINE.engine.get_or_create_plot(f"PLOT-{crop.upper()}", crop).crop = crop
             forecast = ENGINE.generate_microclimate_forecast(f"PLOT-{crop.upper()}", d)
             self._json(200, {"dossier": dossier, "microclimate": forecast.get("result")})
         else:
